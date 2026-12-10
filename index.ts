@@ -5,6 +5,7 @@ import {
   configuredMessageRows,
   configuredRange,
   gitRunner,
+  jjRunner,
   readMessage,
   resolveSeries,
   seriesTitle,
@@ -18,6 +19,7 @@ import {
   expandedPane,
   messagePanes,
   neighbour,
+  wholeRange,
   publishSeries,
   seriesSnapshot,
 } from "./store.ts";
@@ -35,21 +37,23 @@ export default function registerCommitLog(hunk: HunkExtensionAPI): void {
       const git = gitRunner(ctx.cwd);
       const review = resolveSeries(
         changeset.title,
-        git,
+        { git, jj: jjRunner(ctx.cwd) },
         options,
         (message) => hunk.log(message),
         seriesSnapshot().commits,
+        seriesSnapshot().range,
       );
       if (review === null) {
         publishSeries(EMPTY_SERIES);
         return changeset;
       }
 
-      const head = review.commits[review.position];
+      const head = review.position === null ? undefined : review.commits[review.position];
       publishSeries({
         commits: review.commits,
         position: review.position,
         message: head === undefined ? null : readMessage(git, head.sha),
+        ...(review.range === undefined ? {} : { range: review.range }),
       });
       return { ...changeset, title: seriesTitle(review) };
     } catch (error) {
@@ -67,7 +71,7 @@ export default function registerCommitLog(hunk: HunkExtensionAPI): void {
     defaultOpen: true,
     // Hunk drops a left pane that would squeeze the diff below its minimum, so
     // the review keeps its width on a narrow terminal and loses this column.
-    available: () => seriesSnapshot().position !== null,
+    available: () => seriesSnapshot().commits.length > 0,
     component: CommitLogPane,
   });
 
@@ -154,7 +158,7 @@ export default function registerCommitLog(hunk: HunkExtensionAPI): void {
   ] as const) {
     hunk.registerCommand({ id: step.id, title: step.title, key: step.key }, (ctx) => {
       const snapshot = seriesSnapshot();
-      if (snapshot.position === null) {
+      if (snapshot.commits.length === 0) {
         return;
       }
 
@@ -167,6 +171,29 @@ export default function registerCommitLog(hunk: HunkExtensionAPI): void {
       requestCommit(target.sha, ctx.notify);
     });
   }
+
+  // `a` collides with nothing that matters more than `n` and `p` already do,
+  // and reads as "all": the range back as one diff, every commit listed.
+  hunk.registerCommand(
+    { id: "all", title: "Show the whole range given to hunk show", key: "a" },
+    (ctx) => {
+      const snapshot = seriesSnapshot();
+      const range = wholeRange(snapshot);
+      if (range === null) {
+        if (snapshot.commits.length > 0) {
+          ctx.notify(
+            snapshot.position === null
+              ? "already showing the whole range"
+              : "this series did not come from a range given to hunk show",
+            "info",
+          );
+        }
+        return;
+      }
+
+      requestCommit(range, ctx.notify);
+    },
+  );
 
   // Hunk shows the side-pane area on its own only in a full-width viewport
   // (220 columns), and filters every left and right pane out below that.

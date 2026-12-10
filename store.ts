@@ -22,9 +22,18 @@ export interface CommitMessage {
 /** What the panes paint: the series, which commit is on screen, and what it says. */
 export interface SeriesSnapshot {
   readonly commits: readonly SeriesCommit[];
-  /** Index into `commits`, or null when the review is not one commit. */
+  /**
+   * Index into `commits`, or null when the review is not one commit: either no
+   * series at all, or a range shown whole, whose commits are all listed.
+   */
   readonly position: number | null;
   readonly message: CommitMessage | null;
+  /**
+   * The range given to `hunk show` that the series came from, kept while the
+   * reviewer steps through it so the whole range can be reopened; absent for a
+   * series built any other way.
+   */
+  readonly range?: string;
 }
 
 export const EMPTY_SERIES: SeriesSnapshot = { commits: [], position: null, message: null };
@@ -112,19 +121,33 @@ export function messagePanes(message: CommitMessage | null): {
  * Null at either end and outside a revision show. Stepping deliberately does
  * not wrap: arriving at the oldest commit of a branch by pressing "next" once
  * more would tell the reviewer nothing about where they are.
+ *
+ * A range shown whole has no commit under review, so stepping enters it from
+ * an end: "next" at the oldest commit, "previous" at the newest.
  */
 export function neighbour(
   snapshot: SeriesSnapshot,
   delta: number,
   from: string | null = null,
 ): SeriesCommit | null {
-  if (snapshot.position === null) {
-    return null;
+  const requested = from === null ? -1 : snapshot.commits.findIndex((c) => c.sha === from);
+  if (requested >= 0) {
+    return snapshot.commits[requested + delta] ?? null;
   }
 
-  const requested = from === null ? -1 : snapshot.commits.findIndex((c) => c.sha === from);
-  const base = requested < 0 ? snapshot.position : requested;
-  return snapshot.commits[base + delta] ?? null;
+  if (snapshot.position === null) {
+    return (delta > 0 ? snapshot.commits[0] : snapshot.commits[snapshot.commits.length - 1]) ?? null;
+  }
+
+  return snapshot.commits[snapshot.position + delta] ?? null;
+}
+
+/**
+ * The range to reopen whole, or null when there is none to go back to: the
+ * series did not come from a range, or the range is already what is on screen.
+ */
+export function wholeRange(snapshot: SeriesSnapshot): string | null {
+  return snapshot.range === undefined || snapshot.position === null ? null : snapshot.range;
 }
 
 function sameMessage(left: CommitMessage | null, right: CommitMessage | null): boolean {
@@ -138,6 +161,7 @@ function sameMessage(left: CommitMessage | null, right: CommitMessage | null): b
 function sameSeries(left: SeriesSnapshot, right: SeriesSnapshot): boolean {
   return (
     left.position === right.position &&
+    left.range === right.range &&
     sameMessage(left.message, right.message) &&
     left.commits.length === right.commits.length &&
     left.commits.every((commit, index) => commit.sha === right.commits[index]?.sha)

@@ -82,7 +82,8 @@ export function resetSessionId(): void {
 }
 
 /**
- * Replace this window's review with one commit.
+ * Replace this window's review with one revision: a commit, or a range
+ * reopened whole.
  *
  * The extension API can navigate inside a loaded changeset but cannot load a
  * different one, so the way to move between commits is the session daemon that
@@ -96,7 +97,10 @@ export async function loadCommit(sha: string, deps: SessionDeps): Promise<string
   }
 
   const result = await deps.run(["session", "reload", id, "--", "show", sha]);
-  return result === null ? `cannot load ${sha.slice(0, 8)}` : null;
+  // A range reopened whole is loaded the same way as a commit, and reads
+  // better whole than cut to the length of an abbreviated sha.
+  const label = /^[0-9a-f]{40,64}$/.test(sha) ? sha.slice(0, 8) : sha;
+  return result === null ? `cannot load ${label}` : null;
 }
 
 let inFlight: string | null = null;
@@ -121,7 +125,7 @@ export function resetPending(): void {
 }
 
 /**
- * Ask this window to show one commit.
+ * Ask this window to show one commit, or one range whole.
  *
  * A click or a keypress is not a promise the caller can await: the handler
  * returns at once and the review arrives when the daemon has rebuilt it. One

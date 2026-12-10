@@ -30,9 +30,25 @@ https://github.com/user-attachments/assets/8bc8ff58-d154-4f9f-8a2c-10256a051cc0
   roles rather than colours, so they follow whatever theme is active.
 - **`n` and `p`** to step to the next and previous commit in the series.
 
-Every surface is inert outside a single-commit review: during `hunk diff`, a
-stash review, or a patch review the panes stay closed, the keys do nothing, and
-the review title is Hunk's own.
+Every surface is inert outside a revision review: during `hunk diff`, a stash
+review, or a patch review the panes stay closed, the keys do nothing, and the
+review title is Hunk's own.
+
+## Reviewing a range
+
+Give `hunk show` a range instead of a commit and the range is the series:
+
+```sh
+hunk show main..topic          # Git
+hunk show 'trunk()..@'         # Jujutsu
+```
+
+Hunk shows the range's changes together, and the list holds its commits with
+none marked. `n` steps in at the oldest, `p` at the newest, and `a` goes back
+to the whole range.
+
+In a Jujutsu repository the range is a revset, like any revision Hunk is given
+there. More than 500 commits keeps the newest 500.
 
 ## Install
 
@@ -69,9 +85,11 @@ limit = 20             # most commits to gather when no range is set; max 500
 messageRows = 8        # rows the message pane starts with; 3 to 60
 ```
 
-**`range`** is any revision range `git rev-list` accepts. With a range set, the
-series is exactly that range, which is usually what a reviewer means by "this
-branch".
+**`range`** is any revision range `git rev-list` accepts, even in a Jujutsu
+repository: unlike the revision given to `hunk show`, it is the extension's own
+setting, and Git reads it. With a range set, the series is exactly that range,
+which is usually what a reviewer means by "this branch". A range given to `hunk
+show` wins over it.
 
 **Without a range**, the series is `@{upstream}..HEAD`: the commits your branch
 has added on top of what it has pushed, newest `limit` of them. That is the
@@ -111,6 +129,7 @@ leading dash reads as an option.
 | --- | ---------------------------- | --------------------------------- |
 | `n` | `hunk-commit-log.next`       | Next commit in the series         |
 | `p` | `hunk-commit-log.previous`   | Previous commit in the series     |
+| `a` | `hunk-commit-log.all`        | Back to the whole range           |
 | `h` | `hunk-commit-log.toggle`     | Show or hide the commit list      |
 | `i` | `hunk-commit-log.message`    | Show or hide the commit message   |
 | `I` | `hunk-commit-log.expand`     | Fit the pane to the message, or collapse it |
@@ -135,8 +154,14 @@ stopped on rather than every commit you passed through.
 ## How it works
 
 - **The reviewed ref comes out of the review title.** No extension API reports
-  it, and Hunk's git backend titles a revision review `<repo> show <ref>`. A
-  title that does not match that shape is a review this extension leaves alone.
+  it, and Hunk's Git and Jujutsu backends both title a revision review `<repo>
+  show <ref>`, with the ref exactly as it was typed. A title that does not
+  match that shape is a review this extension leaves alone.
+- **The ref is read by the backend Hunk read it with.** Hunk picks the
+  repository whose root is nearest the working directory and, on a tie, picks
+  Jujutsu, so a colocated repository is a Jujutsu one. The extension does the
+  same, and resolves the ref with `jj log` there and with `git` elsewhere.
+  Either way it ends up with commit ids, and reads the commits with Git.
 - **The series is held, not recomputed.** Stepping keeps the series it started
   with and moves the position; only opening a commit outside it rebuilds it.
   Recomputing from each newly loaded commit would report `N/N` at every stop.
@@ -161,13 +186,20 @@ stopped on rather than every commit you passed through.
   the fit is exact to within a few rows rather than to the row. A message past
   fifty rows, or past what the terminal has once the diff keeps five, still
   shows its opening and reports the rest as a count.
-- Only Git, and it cannot tell that it is not. Hunk's Jujutsu and Sapling
-  backends title a revision review `<repo> show <rev>` exactly as the Git one
-  does, so in a colocated repository this extension would match the title and
-  then read the series with `git rev-list` for a revset Git happens to
-  understand: `@` means the working-copy commit to `jj` and `HEAD` to Git. Use
-  it in Git repositories. Where Git cannot resolve the revision at all, the
-  extension stays inert, which is the harmless half of the same behaviour.
+- Git, and Jujutsu colocated with Git. Commits are read with Git, so a
+  Jujutsu repository with no Git backend, or a secondary `jj workspace` with
+  no `.git` of its own, is left alone. So is Sapling, whose revision reviews
+  carry the same title shape.
+- The extension cannot see Hunk's `vcs` setting, so it guesses the backend
+  from the checkout, the way Hunk does when nothing is set. With `vcs = "git"`
+  forced in a colocated repository, a revision jj rejects, such as `HEAD~2`,
+  is still read with Git as it should be. A revision both can read is read as
+  a revset, and `@` is where that goes wrong: it is `HEAD` to Git and the
+  working-copy commit to jj.
+- In a colocated repository the default series is rarely the unpushed one:
+  jj keeps Git's `HEAD` detached, so `@{upstream}` names nothing and the
+  series is the recent history described under Configuration. Set `range`,
+  or give `hunk show` a revset such as `'trunk()..@'`.
 
 ## Development
 

@@ -9,6 +9,7 @@ import {
   messageRowsNeeded,
   rungFor,
   neighbour,
+  wholeRange,
   publishSeries,
   seriesSnapshot,
   subscribeSeries,
@@ -111,7 +112,42 @@ test("stepping stops at both ends rather than wrapping", () => {
 
 test("stepping outside a commit review has nowhere to go", () => {
   assert.equal(neighbour({ commits: [], position: null, message: null }, 1), null);
-  assert.equal(neighbour({ commits: SERIES, position: null, message: null }, -1), null);
+  assert.equal(neighbour({ commits: [], position: null, message: null }, -1), null);
+});
+
+test("stepping into a range shown whole enters it from an end", () => {
+  const snapshot = { commits: SERIES, position: null, message: null } as const;
+
+  assert.equal(neighbour(snapshot, 1)?.abbrev, "1111111", "next starts at the oldest commit");
+  assert.equal(neighbour(snapshot, -1)?.abbrev, "3333333", "previous starts at the newest");
+  assert.equal(
+    neighbour(snapshot, 1, SERIES[0]!.sha)?.abbrev,
+    "2222222",
+    "a second press while the first loads counts from the first",
+  );
+});
+
+test("a commit stepped to inside a range can go back to the range", () => {
+  assert.equal(wholeRange({ commits: SERIES, position: 1, message: null, range: "a..b" }), "a..b");
+});
+
+test("there is no range to go back to when it is on screen or never was", () => {
+  assert.equal(wholeRange({ commits: SERIES, position: null, message: null, range: "a..b" }), null);
+  assert.equal(wholeRange({ commits: SERIES, position: 1, message: null }), null);
+  assert.equal(wholeRange({ commits: [], position: null, message: null }), null);
+});
+
+test("the same series reached from a range is a change", () => {
+  let woken = 0;
+  publishSeries({ commits: SERIES, position: 1, message: null });
+  const unsubscribe = subscribeSeries(() => {
+    woken += 1;
+  });
+
+  publishSeries({ commits: SERIES, position: 1, message: null, range: "a..b" });
+  unsubscribe();
+
+  assert.equal(woken, 1, "the `a` key needs to learn there is a range to reopen");
 });
 
 test("stepping counts from the commit already being loaded", () => {

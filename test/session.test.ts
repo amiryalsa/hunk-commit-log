@@ -141,6 +141,15 @@ test("a refused reload names the commit that did not load", async () => {
   assert.match(problem ?? "", /cannot load 73f50cf2/);
 });
 
+test("a refused range names the whole range, not its first eight characters", async () => {
+  const cli = daemon({ reload: null });
+
+  const problem = await loadCommit("trunk()..@", { run: cli.run, pid: OWN_PID });
+
+  assert.match(problem ?? "", /cannot load trunk\(\)\.\.@/);
+  assert.deepEqual(cli.calls.at(-1), ["session", "reload", SESSION_ID, "--", "show", "trunk()..@"]);
+});
+
 test("a request made while one is in flight runs after it", async () => {
   const cli = deferredCli();
   const deps = { run: cli.run, pid: OWN_PID };
